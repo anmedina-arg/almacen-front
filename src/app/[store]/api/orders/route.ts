@@ -6,6 +6,7 @@ import { createOrderSchema } from '@/features/orders/schemas/orderSchemas';
 import { getOrders, createOrder } from '@/features/orders/services/orderService';
 import { invalidateProductStockTags } from '@/features/products/services/invalidateProductStock';
 import { getCostsEnabled } from '@/lib/store/getCostsEnabled';
+import { getClientesEnabled } from '@/lib/store/getClientesEnabled';
 
 /**
  * GET /api/orders
@@ -13,7 +14,10 @@ import { getCostsEnabled } from '@/lib/store/getCostsEnabled';
  */
 export const GET = createApiRoute(requireAdmin)(async (ctx) => {
   try {
-    const orders = await getOrders(ctx.supabase, ctx.storeId, { costsEnabled: await getCostsEnabled(ctx) });
+    const orders = await getOrders(ctx.supabase, ctx.storeId, {
+      costsEnabled: await getCostsEnabled(ctx),
+      clientesEnabled: await getClientesEnabled(ctx),
+    });
     return NextResponse.json(orders, {
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',

@@ -8,6 +8,10 @@ import type { AssignClientSchema } from '../schemas/clientSchemas';
 import { NotFoundError, ValidationError } from '@/lib/api/errors';
 import { omitItemCost, orderCostFields, type CostCoverage } from '../utils/orderMargin';
 import { NO_COSTS, type CostOptions } from '@/lib/store/costOptions';
+import { omitBuyer, type ClientesOptions } from '@/lib/store/clientesOptions';
+
+/** Opciones de lectura de un pedido: módulos `costos` (#186) y `clientes` (#198, ADR-0019). */
+type OrderReadOptions = CostOptions & ClientesOptions;
 
 /**
  * Service de Orders (#119 núcleo + #120 items/payments/client) — ver
@@ -33,7 +37,7 @@ type ListedOrderItem = { unit_cost?: number; unit_price: number; subtotal: numbe
 export async function getOrders(
   supabase: SupabaseClient,
   storeId: number,
-  options: CostOptions = NO_COSTS
+  options: OrderReadOptions = NO_COSTS
 ): Promise<OrderWithMargin[]> {
   const { data, error } = await supabase
     .from('orders')
@@ -56,7 +60,7 @@ export async function getOrders(
     // admin todavía tiene que resolverlo. El Faltante en sí queda en el
     // detalle en cualquier estado. Sin Control de stock shortfall es NULL.
     const has_pending_shortfall = orderFields.status === 'pending' && items.some((i) => Number(i.shortfall) > 0);
-    return { ...orderFields, ...costFields, client: client ?? null, order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
+    return { ...omitBuyer(orderFields, options), ...costFields, client: client ?? null, order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
   });
 }
 
@@ -64,7 +68,7 @@ export async function getOrderById(
   supabase: SupabaseClient,
   storeId: number,
   orderId: number,
-  options: CostOptions = NO_COSTS
+  options: OrderReadOptions = NO_COSTS
 ): Promise<OrderWithItems | null> {
   const { data, error } = await supabase
     .from('orders')
@@ -76,8 +80,11 @@ export async function getOrderById(
     .maybeSingle();
 
   if (error) throw new Error(error.message);
-  const order = (data as unknown as OrderWithItems) ?? null;
-  if (!order || options.costsEnabled) return order;
+  const found = (data as unknown as OrderWithItems) ?? null;
+  if (!found) return null;
+  // Sin `clientes` la Cuenta y la foto del Comprador registrado no salen (#198).
+  const order = omitBuyer(found, options);
+  if (options.costsEnabled) return order;
   return { ...order, order_items: order.order_items.map((item) => omitItemCost(item) as OrderItem) };
 }
 
@@ -156,7 +163,8 @@ export async function updateOrder(
   supabase: SupabaseClient,
   storeId: number,
   orderId: number,
-  updates: UpdateOrderSchemaInput
+  updates: UpdateOrderSchemaInput,
+  options: ClientesOptions = {}
 ): Promise<Order> {
   const { data, error } = await supabase
     .from('orders')
@@ -170,7 +178,8 @@ export async function updateOrder(
     if (error.code === 'PGRST116') throw new NotFoundError('Orden no encontrada');
     throw new Error(error.message);
   }
-  return data;
+  // La respuesta es la fila completa: sin `clientes` también omite al Comprador registrado (#198).
+  return omitBuyer(data, options);
 }
 
 /**

@@ -14,6 +14,7 @@ import { getArgentinaTodayUtc } from '@/lib/date/argentinaTime';
 import { NotFoundError } from '@/lib/api/errors';
 import { orderCostFields } from '@/features/orders/utils/orderMargin';
 import { NO_COSTS, type CostOptions } from '@/lib/store/costOptions';
+import { omitBuyer, type ClientesOptions } from '@/lib/store/clientesOptions';
 import { listProductCosts } from '@/features/products/services/productCostService';
 
 /**
@@ -39,7 +40,7 @@ export async function getPendingPayments(
   supabase: SupabaseClient,
   storeId: number,
   page: number,
-  options: CostOptions = NO_COSTS
+  options: CostOptions & ClientesOptions = NO_COSTS
 ): Promise<PendingPaymentsResponse> {
   // Query 1 — lightweight: only what's needed to evaluate the DEBE condition.
   // Filtro desde el 20/03/2026 — pedidos anteriores no se muestran en el dashboard.
@@ -80,7 +81,8 @@ export async function getPendingPayments(
     const { order_items, clients: client, order_payments, ...orderFields } = order;
     const items = (order_items as { unit_cost?: number; unit_price: number; subtotal: number; product_name: string }[]) ?? [];
     const product_names = items.map((i) => i.product_name).filter(Boolean);
-    return { ...orderFields, ...orderCostFields(items, options.costsEnabled), client: client ?? null, order_payments: order_payments ?? [], product_names };
+    // Sin `clientes` el Comprador registrado no sale (#198, ADR-0019): este `select('*')` también lo trae.
+    return { ...omitBuyer(orderFields, options), ...orderCostFields(items, options.costsEnabled), client: client ?? null, order_payments: order_payments ?? [], product_names };
   });
 
   // Preserve original sort order (newest first per debeIds).
