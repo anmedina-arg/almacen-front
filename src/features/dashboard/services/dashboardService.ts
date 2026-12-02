@@ -14,7 +14,7 @@ import { getArgentinaTodayUtc } from '@/lib/date/argentinaTime';
 import { NotFoundError } from '@/lib/api/errors';
 import { orderCostFields } from '@/features/orders/utils/orderMargin';
 import { NO_COSTS, type CostOptions } from '@/lib/store/costOptions';
-import { omitBuyer, type ClientesOptions } from '@/lib/store/clientesOptions';
+import { omitClientesData, type ClientesOptions } from '@/lib/store/clientesOptions';
 import { listProductCosts } from '@/features/products/services/productCostService';
 
 /**
@@ -67,22 +67,24 @@ export async function getPendingPayments(
     return { orders: [], total, page: clampedPage, totalPages };
   }
 
-  // Query 2 — full data for this page only.
+  // Query 2 — full data for this page only. El Cliente (lote) solo con `clientes` (#199); tipado
+  // como string porque el parser de tipos de supabase-js no resuelve un fragmento condicional.
+  const clientsEmbed: string = options.clientesEnabled ? 'clients(id, barrio, manzana_lote, display_code), ' : '';
   const { data, error } = await supabase
     .from('orders')
-    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name), clients(id, barrio, manzana_lote, display_code), order_payments(id, method, amount)`)
+    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name), ${clientsEmbed}order_payments(id, method, amount)`)
     .eq('store_id', storeId)
     .in('id', pageIds)
     .order('created_at', { ascending: false });
 
   if (error) throw new Error(error.message);
 
-  const orders: Order[] = (data ?? []).map((order) => {
+  const orders: Order[] = ((data ?? []) as unknown as Record<string, unknown>[]).map((order) => {
     const { order_items, clients: client, order_payments, ...orderFields } = order;
     const items = (order_items as { unit_cost?: number; unit_price: number; subtotal: number; product_name: string }[]) ?? [];
     const product_names = items.map((i) => i.product_name).filter(Boolean);
-    // Sin `clientes` el Comprador registrado no sale (#198, ADR-0019): este `select('*')` también lo trae.
-    return { ...omitBuyer(orderFields, options), ...orderCostFields(items, options.costsEnabled), client: client ?? null, order_payments: order_payments ?? [], product_names };
+    // Sin `clientes` ni el Comprador registrado (#198, ADR-0019) ni el Cliente (lote) (#199) salen: este `select('*')` también los trae.
+    return { ...omitClientesData(orderFields, options), ...orderCostFields(items, options.costsEnabled), ...(options.clientesEnabled ? { client: client ?? null } : {}), order_payments: order_payments ?? [], product_names } as Order;
   });
 
   // Preserve original sort order (newest first per debeIds).

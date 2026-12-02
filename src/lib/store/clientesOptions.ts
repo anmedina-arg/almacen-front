@@ -9,16 +9,21 @@ export interface ClientesOptions {
   clientesEnabled?: boolean;
 }
 
-/** Los campos del Comprador registrado que solo ve una Store con `clientes`. */
-const BUYER_FIELDS = ['user_id', 'buyer_name', 'buyer_email'] as const;
+/**
+ * Lo que de un pedido pertenece al módulo `clientes`: la Cuenta y la foto del Comprador
+ * registrado (#198) y el Cliente (lote) con el `client_id` que lo delata (#199).
+ */
+const CLIENTES_FIELDS = ['user_id', 'buyer_name', 'buyer_email', 'client_id'] as const;
 
 /**
- * Saca de un pedido la Cuenta y la foto del Comprador registrado cuando la Store
- * no tiene el módulo `clientes`. No toca el Cliente (lote), que es de otro ticket.
+ * Saca de un pedido lo que pertenece al módulo `clientes` cuando la Store no lo tiene. Es lista
+ * negra sobre `select('*')`: toda lectura nueva de `orders` que llegue a un admin tiene que
+ * pasar por acá. El Cliente embebido (`client`) no está en la fila: quien lo trae lo pide
+ * solo con la flag (ver getOrders y getPendingPayments).
  */
-export function omitBuyer<T extends object>(order: T, options: ClientesOptions): T {
+export function omitClientesData<T extends object>(order: T, options: ClientesOptions): T {
   if (options.clientesEnabled) return order;
   const copy = { ...order } as Record<string, unknown>;
-  for (const field of BUYER_FIELDS) delete copy[field];
+  for (const field of CLIENTES_FIELDS) delete copy[field];
   return copy as T;
 }

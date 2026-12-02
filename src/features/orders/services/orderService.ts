@@ -8,7 +8,7 @@ import type { AssignClientSchema } from '../schemas/clientSchemas';
 import { NotFoundError, ValidationError } from '@/lib/api/errors';
 import { omitItemCost, orderCostFields, type CostCoverage } from '../utils/orderMargin';
 import { NO_COSTS, type CostOptions } from '@/lib/store/costOptions';
-import { omitBuyer, type ClientesOptions } from '@/lib/store/clientesOptions';
+import { omitClientesData, type ClientesOptions } from '@/lib/store/clientesOptions';
 
 /** Opciones de lectura de un pedido: módulos `costos` (#186) y `clientes` (#198, ADR-0019). */
 type OrderReadOptions = CostOptions & ClientesOptions;
@@ -39,11 +39,14 @@ export async function getOrders(
   storeId: number,
   options: OrderReadOptions = NO_COSTS
 ): Promise<OrderWithMargin[]> {
+  // El Cliente (lote) se pide solo con `clientes` (#199). Tipado como string a propósito: el parser
+  // de tipos de supabase-js no resuelve un select armado con un fragmento condicional.
+  const clientsEmbed: string = options.clientesEnabled ? 'clients(id, barrio, manzana_lote, display_code, created_at), ' : '';
   const { data, error } = await supabase
     .from('orders')
     // Trae los ítems en la misma query (evita un segundo round-trip que
     // pueda fallar/devolver vacío de forma independiente del principal).
-    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name, shortfall), clients(id, barrio, manzana_lote, display_code, created_at), order_payments(id, method, amount)`)
+    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name, shortfall), ${clientsEmbed}order_payments(id, method, amount)`)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false });
 
@@ -51,7 +54,7 @@ export async function getOrders(
 
   // Margen por orden a partir de sus ítems anidados, solo con el módulo `costos`
   // y solo con los ítems que tienen costo registrado (ver computeOrderMargin).
-  return (data ?? []).map((order) => {
+  return ((data ?? []) as unknown as Record<string, unknown>[]).map((order) => {
     const { order_items, clients: client, order_payments, ...orderFields } = order;
     const items = (order_items as unknown as ListedOrderItem[]) ?? [];
     const product_names = items.map((i) => i.product_name).filter(Boolean);
@@ -60,7 +63,8 @@ export async function getOrders(
     // admin todavía tiene que resolverlo. El Faltante en sí queda en el
     // detalle en cualquier estado. Sin Control de stock shortfall es NULL.
     const has_pending_shortfall = orderFields.status === 'pending' && items.some((i) => Number(i.shortfall) > 0);
-    return { ...omitBuyer(orderFields, options), ...costFields, client: client ?? null, order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
+    // Sin `clientes` ni el Cliente (lote) ni su client_id salen del servidor (#198, #199).
+    return { ...omitClientesData(orderFields, options), ...costFields, ...(options.clientesEnabled ? { client: client ?? null } : {}), order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
   });
 }
 
@@ -82,8 +86,8 @@ export async function getOrderById(
   if (error) throw new Error(error.message);
   const found = (data as unknown as OrderWithItems) ?? null;
   if (!found) return null;
-  // Sin `clientes` la Cuenta y la foto del Comprador registrado no salen (#198).
-  const order = omitBuyer(found, options);
+  // Sin `clientes` la Cuenta, la foto del Comprador registrado y el Cliente (lote) no salen (#198, #199).
+  const order = omitClientesData(found, options);
   if (options.costsEnabled) return order;
   return { ...order, order_items: order.order_items.map((item) => omitItemCost(item) as OrderItem) };
 }
@@ -178,8 +182,8 @@ export async function updateOrder(
     if (error.code === 'PGRST116') throw new NotFoundError('Orden no encontrada');
     throw new Error(error.message);
   }
-  // La respuesta es la fila completa: sin `clientes` también omite al Comprador registrado (#198).
-  return omitBuyer(data, options);
+  // La respuesta es la fila completa: sin `clientes` también omite al Comprador registrado y al Cliente (#198, #199).
+  return omitClientesData(data, options);
 }
 
 /**

@@ -13,7 +13,7 @@ interface SalesTableProps {
 }
 
 export function SalesTable({ orders }: SalesTableProps) {
-  const { costos } = useFeatureFlags();
+  const { costos, clientes } = useFeatureFlags();
 
   if (orders.length === 0) {
     return (
@@ -31,7 +31,7 @@ export function SalesTable({ orders }: SalesTableProps) {
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               <th className="text-left py-3 px-4 font-semibold text-gray-600">ID</th>
-              <th className="text-left py-3 px-4 font-semibold text-gray-600">Cliente</th>
+              {clientes && <th className="text-left py-3 px-4 font-semibold text-gray-600">Cliente</th>}
               <th className="text-left py-3 px-4 font-semibold text-gray-600">Pago</th>
               <th className="text-left py-3 px-4 font-semibold text-gray-600">Fecha</th>
               <th className="text-center py-3 px-4 font-semibold text-gray-600">Estado</th>
@@ -44,15 +44,17 @@ export function SalesTable({ orders }: SalesTableProps) {
             {orders.map((order) => (
               <tr key={order.id} className="border-b border-gray-100 hover:bg-gray-50">
                 <td className="py-3 px-4 font-mono font-medium text-gray-800">#{order.id}</td>
-                <td className="py-3 px-4">
-                  {order.client ? (
-                    <span className="font-mono text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                      {order.client.display_code}
-                    </span>
-                  ) : (
-                    <span className="text-gray-400 text-xs">—</span>
-                  )}
-                </td>
+                {clientes && (
+                  <td className="py-3 px-4">
+                    {order.client ? (
+                      <span className="font-mono text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                        {order.client.display_code}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400 text-xs">—</span>
+                    )}
+                  </td>
+                )}
                 <td className="py-3 px-4">
                   {(order.order_payments ?? []).length > 0 ? (
                     <span className="text-base">
