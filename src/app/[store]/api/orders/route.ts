@@ -43,7 +43,15 @@ export const POST = createApiRoute()(async (ctx) => {
       );
     }
 
-    const result = await createOrder(ctx.supabase, ctx.storeId, parsed.data);
+    // Comprador registrado (#197, ADR-0019): si hay sesión, el pedido queda asociado a esa
+    // Cuenta. getUser() valida el token contra Auth; sin sesión, o si Auth falla, el pedido
+    // se crea igual como anónimo — esto nunca puede impedir una compra.
+    const buyerId = await ctx.supabase.auth
+      .getUser()
+      .then(({ data }) => data.user?.id ?? null)
+      .catch(() => null);
+
+    const result = await createOrder(ctx.supabase, ctx.storeId, parsed.data, { buyerId });
     // Invalida solo el stock de los productos de esta orden, combos
     // incluidos (#146, spec #139) — el resto del catálogo sigue
     // sirviéndose de cache.

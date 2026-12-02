@@ -67,6 +67,21 @@
 -- vez, contra cada base, el DROP FUNCTION de la firma vieja (paso 4 de
 -- docs/agents/schema-changes.md), o Postgres deja un overload silencioso (#70):
 --   DROP FUNCTION public.create_order(uuid, text, text, jsonb, integer);
+--
+-- #197 (spec #195, ADR-0019): Comprador registrado. p_user_id ya existía pero
+-- el checkout siempre mandaba NULL. Ahora la función lo acepta SOLO si coincide
+-- con la sesión de la llamada (auth.uid()): create_order() es SECURITY DEFINER y
+-- es pública (anon), así que cualquiera podría llamarla directo contra
+-- /rest/v1/rpc con el id de otra Cuenta y atribuirle pedidos. Si no coincide, o
+-- no hay sesión, el pedido se registra igual como anónimo — nunca se rechaza
+-- por esto. Con una Cuenta válida guarda además la foto de su nombre y email
+-- (orders.buyer_name / buyer_email), leídos de la Cuenta acá adentro, nunca de
+-- datos del navegador. Se registra siempre, sin mirar ninguna feature flag: lo
+-- que se cobra con `clientes` es VER al comprador, no guardarlo (ADR-0019).
+-- El POS no pasa p_user_id, así que sus pedidos quedan anónimos aunque los cargue
+-- un Store admin con su sesión. La firma NO cambia: no hace falta DROP FUNCTION.
+-- Con la misma clave de idempotencia (#193) se devuelve el pedido ya creado, con
+-- la Cuenta y la foto que se guardaron la primera vez.
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.create_order(
@@ -90,9 +105,23 @@ DECLARE
   v_product_id       INTEGER;
   v_shortfall        NUMERIC(12, 3);
   v_existing         RECORD;
+  v_buyer_id         UUID;
+  v_buyer_name       TEXT;
+  v_buyer_email      TEXT;
 BEGIN
-  INSERT INTO orders (user_id, status, total, notes, whatsapp_message, store_id, idempotency_key)
-  VALUES (p_user_id, 'pending', 0, p_notes, p_whatsapp_message, p_store_id, p_idempotency_key)
+  -- #197: el id de Cuenta solo vale si es el de la sesión de esta llamada.
+  IF p_user_id IS NOT NULL AND p_user_id = auth.uid() THEN
+    SELECT u.id,
+           NULLIF(btrim(p.full_name), ''),
+           COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email::text), ''))
+    INTO v_buyer_id, v_buyer_name, v_buyer_email
+    FROM auth.users u
+    LEFT JOIN public.profiles p ON p.id = u.id
+    WHERE u.id = p_user_id;
+  END IF;
+
+  INSERT INTO orders (user_id, status, total, notes, whatsapp_message, store_id, idempotency_key, buyer_name, buyer_email)
+  VALUES (v_buyer_id, 'pending', 0, p_notes, p_whatsapp_message, p_store_id, p_idempotency_key, v_buyer_name, v_buyer_email)
   ON CONFLICT (store_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
   RETURNING id INTO v_order_id;
 

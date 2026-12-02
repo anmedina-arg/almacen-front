@@ -20,6 +20,9 @@ export type OrderStatus = 'pending' | 'confirmed' | 'cancelled';
 export interface Order {
   id: number;
   user_id: string | null;
+  // Foto del Comprador registrado al comprar (#197, ADR-0019). Solo con el módulo `clientes` (#198).
+  buyer_name?: string | null;
+  buyer_email?: string | null;
   status: OrderStatus;
   total: number;
   notes: string | null;

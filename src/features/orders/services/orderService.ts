@@ -84,7 +84,10 @@ export async function getOrderById(
 export async function createOrder(
   supabase: SupabaseClient,
   storeId: number,
-  input: CreateOrderSchemaInput
+  input: CreateOrderSchemaInput,
+  // buyerId (#197, ADR-0019): solo el checkout del catálogo lo pasa; el POS no, y por eso sus
+  // pedidos quedan anónimos. create_order() lo valida contra auth.uid(), no confía en el llamador.
+  options: { buyerId?: string | null } = {}
 ): Promise<{ order_id: number; total: number; status: string; items_count: number; deduplicated?: boolean }> {
   const { notes, whatsapp_message, items, idempotency_key } = input;
 
@@ -93,7 +96,7 @@ export async function createOrder(
   // Costo ya no es público, y este checkout corre con la sesión del visitante, que no lo puede
   // leer. Un product_id de otra Store o inexistente queda con unit_cost 0.
   const { data, error } = await supabase.rpc('create_order', {
-    p_user_id: null,
+    p_user_id: options.buyerId ?? null,
     p_notes: notes || null,
     p_whatsapp_message: whatsapp_message,
     // price=0 (ej. promocional/regalo con costo real cargado) -> unit_cost 0, no el costo real
