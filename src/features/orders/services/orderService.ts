@@ -8,6 +8,10 @@ import type { AssignClientSchema } from '../schemas/clientSchemas';
 import { NotFoundError, ValidationError } from '@/lib/api/errors';
 import { omitItemCost, orderCostFields, type CostCoverage } from '../utils/orderMargin';
 import { NO_COSTS, type CostOptions } from '@/lib/store/costOptions';
+import { omitClientesData, type ClientesOptions } from '@/lib/store/clientesOptions';
+
+/** Opciones de lectura de un pedido: módulos `costos` (#186) y `clientes` (#198, ADR-0019). */
+type OrderReadOptions = CostOptions & ClientesOptions;
 
 /**
  * Service de Orders (#119 núcleo + #120 items/payments/client) — ver
@@ -33,13 +37,16 @@ type ListedOrderItem = { unit_cost?: number; unit_price: number; subtotal: numbe
 export async function getOrders(
   supabase: SupabaseClient,
   storeId: number,
-  options: CostOptions = NO_COSTS
+  options: OrderReadOptions = NO_COSTS
 ): Promise<OrderWithMargin[]> {
+  // El Cliente (lote) se pide solo con `clientes` (#199). Tipado como string a propósito: el parser
+  // de tipos de supabase-js no resuelve un select armado con un fragmento condicional.
+  const clientsEmbed: string = options.clientesEnabled ? 'clients(id, barrio, manzana_lote, display_code, created_at), ' : '';
   const { data, error } = await supabase
     .from('orders')
     // Trae los ítems en la misma query (evita un segundo round-trip que
     // pueda fallar/devolver vacío de forma independiente del principal).
-    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name, shortfall), clients(id, barrio, manzana_lote, display_code, created_at), order_payments(id, method, amount)`)
+    .select(`*, order_items(${options.costsEnabled ? 'unit_cost, ' : ''}unit_price, subtotal, product_name, shortfall), ${clientsEmbed}order_payments(id, method, amount)`)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false });
 
@@ -47,7 +54,7 @@ export async function getOrders(
 
   // Margen por orden a partir de sus ítems anidados, solo con el módulo `costos`
   // y solo con los ítems que tienen costo registrado (ver computeOrderMargin).
-  return (data ?? []).map((order) => {
+  return ((data ?? []) as unknown as Record<string, unknown>[]).map((order) => {
     const { order_items, clients: client, order_payments, ...orderFields } = order;
     const items = (order_items as unknown as ListedOrderItem[]) ?? [];
     const product_names = items.map((i) => i.product_name).filter(Boolean);
@@ -56,7 +63,8 @@ export async function getOrders(
     // admin todavía tiene que resolverlo. El Faltante en sí queda en el
     // detalle en cualquier estado. Sin Control de stock shortfall es NULL.
     const has_pending_shortfall = orderFields.status === 'pending' && items.some((i) => Number(i.shortfall) > 0);
-    return { ...orderFields, ...costFields, client: client ?? null, order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
+    // Sin `clientes` ni el Cliente (lote) ni su client_id salen del servidor (#198, #199).
+    return { ...omitClientesData(orderFields, options), ...costFields, ...(options.clientesEnabled ? { client: client ?? null } : {}), order_payments: order_payments ?? [], product_names, has_pending_shortfall } as OrderWithMargin;
   });
 }
 
@@ -64,7 +72,7 @@ export async function getOrderById(
   supabase: SupabaseClient,
   storeId: number,
   orderId: number,
-  options: CostOptions = NO_COSTS
+  options: OrderReadOptions = NO_COSTS
 ): Promise<OrderWithItems | null> {
   const { data, error } = await supabase
     .from('orders')
@@ -76,15 +84,21 @@ export async function getOrderById(
     .maybeSingle();
 
   if (error) throw new Error(error.message);
-  const order = (data as unknown as OrderWithItems) ?? null;
-  if (!order || options.costsEnabled) return order;
+  const found = (data as unknown as OrderWithItems) ?? null;
+  if (!found) return null;
+  // Sin `clientes` la Cuenta, la foto del Comprador registrado y el Cliente (lote) no salen (#198, #199).
+  const order = omitClientesData(found, options);
+  if (options.costsEnabled) return order;
   return { ...order, order_items: order.order_items.map((item) => omitItemCost(item) as OrderItem) };
 }
 
 export async function createOrder(
   supabase: SupabaseClient,
   storeId: number,
-  input: CreateOrderSchemaInput
+  input: CreateOrderSchemaInput,
+  // buyerId (#197, ADR-0019): solo el checkout del catálogo lo pasa; el POS no, y por eso sus
+  // pedidos quedan anónimos. create_order() lo valida contra auth.uid(), no confía en el llamador.
+  options: { buyerId?: string | null } = {}
 ): Promise<{ order_id: number; total: number; status: string; items_count: number; deduplicated?: boolean }> {
   const { notes, whatsapp_message, items, idempotency_key } = input;
 
@@ -93,7 +107,7 @@ export async function createOrder(
   // Costo ya no es público, y este checkout corre con la sesión del visitante, que no lo puede
   // leer. Un product_id de otra Store o inexistente queda con unit_cost 0.
   const { data, error } = await supabase.rpc('create_order', {
-    p_user_id: null,
+    p_user_id: options.buyerId ?? null,
     p_notes: notes || null,
     p_whatsapp_message: whatsapp_message,
     // price=0 (ej. promocional/regalo con costo real cargado) -> unit_cost 0, no el costo real
@@ -153,7 +167,8 @@ export async function updateOrder(
   supabase: SupabaseClient,
   storeId: number,
   orderId: number,
-  updates: UpdateOrderSchemaInput
+  updates: UpdateOrderSchemaInput,
+  options: ClientesOptions = {}
 ): Promise<Order> {
   const { data, error } = await supabase
     .from('orders')
@@ -167,7 +182,8 @@ export async function updateOrder(
     if (error.code === 'PGRST116') throw new NotFoundError('Orden no encontrada');
     throw new Error(error.message);
   }
-  return data;
+  // La respuesta es la fila completa: sin `clientes` también omite al Comprador registrado y al Cliente (#198, #199).
+  return omitClientesData(data, options);
 }
 
 /**

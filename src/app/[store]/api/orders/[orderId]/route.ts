@@ -5,6 +5,7 @@ import { handleServiceError } from '@/lib/api/handleServiceError';
 import { updateOrderSchema } from '@/features/orders/schemas/orderSchemas';
 import { getOrderById, updateOrder, deleteOrder } from '@/features/orders/services/orderService';
 import { getCostsEnabled } from '@/lib/store/getCostsEnabled';
+import { getClientesEnabled } from '@/lib/store/getClientesEnabled';
 import { invalidateProductStockTags } from '@/features/products/services/invalidateProductStock';
 
 /**
@@ -18,7 +19,10 @@ export const GET = createApiRoute<{ orderId: string }>(requireAdmin)(async (ctx,
       return NextResponse.json({ error: 'ID de orden invalido' }, { status: 400 });
     }
 
-    const order = await getOrderById(ctx.supabase, ctx.storeId, orderId, { costsEnabled: await getCostsEnabled(ctx) });
+    const order = await getOrderById(ctx.supabase, ctx.storeId, orderId, {
+      costsEnabled: await getCostsEnabled(ctx),
+      clientesEnabled: await getClientesEnabled(ctx),
+    });
     if (!order) {
       return NextResponse.json({ error: 'Orden no encontrada' }, { status: 404 });
     }
@@ -56,7 +60,9 @@ export const PUT = createApiRoute<{ orderId: string }>(requireAdmin)(async (ctx,
       );
     }
 
-    const order = await updateOrder(ctx.supabase, ctx.storeId, orderId, parsed.data);
+    const order = await updateOrder(ctx.supabase, ctx.storeId, orderId, parsed.data, {
+      clientesEnabled: await getClientesEnabled(ctx),
+    });
     return NextResponse.json(order);
   } catch (error) {
     return handleServiceError(error, 'PUT /api/orders/[orderId]');

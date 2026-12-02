@@ -12,6 +12,7 @@ import { OrderStatusBadge } from './OrderStatusBadge';
 import { OrderItemsEditor } from './OrderItemsEditor';
 import { MarginDisplay } from './MarginDisplay';
 import { computeOrderMargin } from '@/features/orders/utils/orderMargin';
+import { getBuyerDisplay } from '../../utils/buyerDisplay';
 import { formatAdminDate } from '../../utils/formatDate';
 import { Spinner } from '@/components/ui/Spinner';
 import { formatPrice } from '@/utils/formatPrice';
@@ -30,13 +31,32 @@ const DELETE_STOCK_NOTE: Record<OrderStatus, string> = {
   cancelled: ' El stock ya se devolvió al cancelar y no se mueve.',
 };
 
+function BuyerSection({ order }: { order: { buyer_name?: string | null; buyer_email?: string | null } }) {
+  const buyer = getBuyerDisplay(order);
+  return (
+    <div className="text-sm">
+      <span className="text-gray-500">Comprador:</span>
+      {buyer ? (
+        <p className="font-medium text-gray-800">
+          {buyer.name ?? buyer.email}
+          {buyer.name && buyer.email && (
+            <span className="block text-xs font-normal text-gray-500">{buyer.email}</span>
+          )}
+        </p>
+      ) : (
+        <p className="text-gray-500">Anónimo</p>
+      )}
+    </div>
+  );
+}
+
 export function OrderDetailModal({ orderId, onClose }: OrderDetailModalProps) {
   const { data: order, isLoading, error } = useOrderDetail(orderId);
   const confirmOrder = useConfirmOrder();
   const cancelOrder = useCancelOrder();
   const deleteOrder = useDeleteOrder();
   const updateOrder = useUpdateOrder();
-  const { stock: stockEnabled, costos: costosEnabled } = useFeatureFlags();
+  const { stock: stockEnabled, costos: costosEnabled, clientes: clientesEnabled } = useFeatureFlags();
 
   const [showWhatsAppMessage, setShowWhatsAppMessage] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
@@ -218,6 +238,10 @@ export function OrderDetailModal({ orderId, onClose }: OrderDetailModalProps) {
                     </div>
                   )}
                 </div>
+
+                {/* Comprador registrado (#198, ADR-0019): solo con el módulo `clientes`; sin él el
+                    servidor ni manda estos datos. Siempre la foto de cuando compró. */}
+                {clientesEnabled && <BuyerSection order={order} />}
 
                 {order.notes && (
                   <div>

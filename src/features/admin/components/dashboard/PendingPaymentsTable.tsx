@@ -8,6 +8,7 @@ import { PaymentCell } from '../orders/PaymentCell';
 import { OrderStatusBadge } from '../orders/OrderStatusBadge';
 import { OrderDetailModal } from '../orders/OrderDetailModal';
 import { formatAdminDate } from '../../utils/formatDate';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { formatPrice } from '@/utils/formatPrice';
 import { adminKeys } from '../../constants/queryKeys';
 
@@ -75,6 +76,7 @@ export function PendingPaymentsTable() {
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const queryClient = useQueryClient();
 
+  const { clientes } = useFeatureFlags();
   const { data, isLoading, isError } = usePendingPayments(page);
 
   const orders = data?.orders ?? [];
@@ -127,7 +129,7 @@ export function PendingPaymentsTable() {
                   <th className="px-4 py-3 text-left">Pedido</th>
                   <th className="px-4 py-3 text-left">Fecha</th>
                   <th className="px-4 py-3 text-right">Total</th>
-                  <th className="px-4 py-3 text-left">Cliente</th>
+                  {clientes && <th className="px-4 py-3 text-left">Cliente</th>}
                   <th className="px-4 py-3 text-left">Pago</th>
                   <th className="px-4 py-3 text-center">Estado</th>
                   <th className="px-4 py-3 text-center">Acciones</th>
@@ -152,9 +154,11 @@ export function PendingPaymentsTable() {
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-800">
                       {formatPrice(order.total)}
                     </td>
-                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <ClientAssignCell orderId={order.id} client={order.client} />
-                    </td>
+                    {clientes && (
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        <ClientAssignCell orderId={order.id} client={order.client} />
+                      </td>
+                    )}
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <PaymentCell
                         orderId={order.id}
@@ -199,9 +203,11 @@ export function PendingPaymentsTable() {
                   </div>
                   <OrderStatusBadge status={order.status} />
                 </div>
-                <div onClick={(e) => e.stopPropagation()}>
-                  <ClientAssignCell orderId={order.id} client={order.client} />
-                </div>
+                {clientes && (
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <ClientAssignCell orderId={order.id} client={order.client} />
+                  </div>
+                )}
                 <div onClick={(e) => e.stopPropagation()}>
                   <PaymentCell
                     orderId={order.id}

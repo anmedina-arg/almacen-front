@@ -34,8 +34,24 @@ CREATE TABLE IF NOT EXISTS public.orders (
   -- create_order() la usa para no crear dos pedidos cuando el mismo intento
   -- llega dos veces. NULL = pedido sin clave (POS, integraciones, clientes
   -- viejos): no participa de la deduplicación.
-  idempotency_key UUID
+  idempotency_key UUID,
+  -- #197 (ADR-0019): foto del nombre y el email de la Cuenta del Comprador
+  -- registrado al momento de confirmar el pedido. Los llena create_order() desde
+  -- la Cuenta de la sesión, nunca desde datos del navegador. NULL = pedido
+  -- anónimo (sin sesión, POS, o anterior a #197); buyer_name NULL con
+  -- buyer_email lleno = Cuenta sin nombre cargado. Sobreviven a la eliminación
+  -- de la Cuenta (user_id pasa a NULL por ON DELETE SET NULL, la foto no): es el
+  -- respaldo para verificar un reclamo posterior. Solo los ve una Store con el
+  -- módulo `clientes`; con la flag apagada el servidor los omite (#198).
+  buyer_name    TEXT,
+  buyer_email   TEXT
 );
+
+-- #197: en una base existente las dos columnas se agregan antes con
+--   ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS buyer_name TEXT;
+--   ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS buyer_email TEXT;
+-- (el CREATE TABLE IF NOT EXISTS de arriba no agrega columnas a una tabla que ya
+-- existe). Los ~6000 pedidos anteriores quedan con NULL: sin backfill.
 
 -- ── Índices ──────────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders(status);

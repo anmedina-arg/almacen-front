@@ -38,6 +38,19 @@ _Avoid_: Admin a secas (ambiguo entre Store admin y Platform admin).
 **Platform admin**:
 El dueño de la plataforma (rol `super_admin`), con acceso a todas las Stores. No es un Store admin de ninguna Store en particular.
 
+**Cuenta**:
+El registro de una persona en chaskyapp. Es de la plataforma, no de una Store: quien se registra desde el catálogo de una Store queda registrado en todas, y puede comprar en cualquiera con la misma Cuenta. Es una ventaja buscada de la plataforma, base para futuras capacidades de fidelización (descuentos, beneficios), aunque hoy no habilita nada más que identificar al comprador.
+_Avoid_: Cuenta "de la Store", registro por Store (no existe: una sola Cuenta sirve en todas).
+
+**Comprador registrado**:
+Quien confirma un pedido desde el catálogo con la sesión de su Cuenta iniciada. El pedido queda asociado a esa Cuenta y guarda una foto de su nombre y email del momento de la compra, lo que da la trazabilidad de sus compras. Cada pedido pertenece a una sola Store, pero un mismo Comprador registrado puede tener pedidos en varias Stores; cada Store admin ve solo los de su Store. Un pedido confirmado sin sesión es de un comprador anónimo y queda así para siempre: la asociación no se agrega después. Un pedido cargado por el Store admin desde el POS no tiene Comprador registrado.
+Se registra siempre, pero solo lo ve una Store con el módulo `clientes`: sin el módulo, la Store ve sus pedidos pero no quién los hizo, y al contratarlo ve también los pedidos anteriores. Si la Cuenta se elimina, el pedido deja de estar asociado a ella pero conserva la foto de nombre y email, como respaldo de la operación ante reclamos.
+_Avoid_: Cliente (ese término es la etiqueta de barrio/lote que asigna el Store admin, ver **Cliente**), usuario a secas (ambiguo con Store admin y Platform admin).
+
+**Cliente**:
+La etiqueta que el Store admin le asigna a mano a un pedido para saber a quién se le entregó: un lote de un barrio (barrio + manzana/lote) o "otros" con una nota libre. Pertenece al módulo `clientes`. No requiere que la persona tenga Cuenta, y es independiente del Comprador registrado: un pedido puede tener los dos, uno solo o ninguno, sin relación automática entre ellos.
+_Avoid_: Usar "cliente" para la Store (ver **Store**) o para el Comprador registrado.
+
 **Producto**:
 Lo que el catálogo ofrece, definido estrictamente por su identidad: nombre, imagen, categoría, subcategoría, tipo de venta (unidad, 100gr o kg) y si está activo. Todo lo demás que hoy se carga junto con él no es parte del Producto sino un atributo de otra capacidad: el Precio (núcleo siempre encendido), el Costo (módulo `costos`), el stock (módulo `stock`) y la composición de Combos y Productos Surtidos. Una Store sin un módulo no ve ni carga los atributos de ese módulo al crear o importar productos.
 _Avoid_: Usar "producto" para referirse al conjunto de todos sus datos de gestión (precio + costo + stock); eso mezcla tres capacidades con dueños distintos.

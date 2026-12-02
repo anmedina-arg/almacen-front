@@ -86,6 +86,11 @@ export default async function PrivacyPage({
               <li>Solicitar la eliminación de tu cuenta</li>
               <li>Exportar tus datos</li>
             </ul>
+            <p className="mt-3">
+              Al eliminar tu cuenta, conservamos el nombre y el email asociados a los
+              pedidos que realizaste, como respaldo de la operación comercial ante
+              reclamos. Esos pedidos dejan de estar vinculados a tu cuenta.
+            </p>
           </section>
 
           <section>
